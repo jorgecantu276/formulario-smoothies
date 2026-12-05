@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-function open(saved) {
+const emptyDraft = { version: 1, menu: [], stock: [], extras: [] };
+function open(saved = emptyDraft) {
   return new JSDOM(html, { url: 'https://intake.test.invalid/', runScripts: 'dangerously',
     beforeParse(window) {
       window.confirm = () => true;
@@ -70,4 +71,21 @@ test('a legacy conflicting draft remains editable but cannot be shared until cor
     const restored = window.parseCopy(JSON.stringify(state(window))).state;
     assert.equal(restored.menu[1].id, legacy.menu[1].id);
   } finally { window.close(); }
+});
+
+test('a fresh browser opens the published menu and preserves an existing draft', () => {
+  const fresh = open(null).window;
+  const existing = open().window;
+  try {
+    assert.equal(state(fresh).menu.length, 15);
+    assert.equal(state(fresh).stock.length, 14);
+    assert.equal(state(fresh).extras.length, 9);
+    assert.equal(fresh.document.querySelector('[aria-current="page"]').dataset.tab, 'menu');
+    assert.equal(fresh.readyToShare(), true);
+    assert.equal(fresh.localStorage.getItem('smoothies.captura.v1'), null);
+    assert.equal(state(existing).menu.length, 0);
+  } finally {
+    fresh.close();
+    existing.close();
+  }
 });
