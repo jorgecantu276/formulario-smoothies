@@ -5,8 +5,10 @@ import { JSDOM } from 'jsdom';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const emptyDraft = { version: 1, menu: [], stock: [], extras: [] };
-function open(saved = emptyDraft) {
-  return new JSDOM(html, { url: 'https://intake.test.invalid/', runScripts: 'dangerously',
+const emptyMenuHtml = html.replace(/(<script type="application\/json" id="published-menu">)[\s\S]*?(<\/script>)/,
+  (_, start, end) => start + JSON.stringify(emptyDraft) + end);
+function open(saved, page = html) {
+  return new JSDOM(page, { url: 'https://intake.test.invalid/', runScripts: 'dangerously',
     beforeParse(window) {
       window.confirm = () => true;
       if (saved) window.localStorage.setItem('smoothies.captura.v1', JSON.stringify(saved));
@@ -20,7 +22,7 @@ function submit(window, kind, values) {
 const state = window => JSON.parse(window.eval('JSON.stringify(state)'));
 
 test('menu identity matches the final cashier name, including spacing and Único', () => {
-  const dom = open(), { window } = dom;
+  const { window } = open(null, emptyMenuHtml);
   try {
     submit(window, 'menu', { name: 'Mango', size: 'Grande', price: '85' });
     submit(window, 'menu', { name: 'Mango Grande', size: 'Único', price: '85' });
@@ -35,7 +37,7 @@ test('menu identity matches the final cashier name, including spacing and Único
 });
 
 test('inventory and extras reject duplicate names with the same normalization as POS', () => {
-  const { window } = open();
+  const { window } = open(null, emptyMenuHtml);
   try {
     submit(window, 'menu', { name: 'Mango', size: 'Único', price: '85' });
     submit(window, 'stock', { name: 'Mango congelado', unit: 'kg', quantity: '', cost: '' });
@@ -73,19 +75,27 @@ test('a legacy conflicting draft remains editable but cannot be shared until cor
   } finally { window.close(); }
 });
 
-test('a fresh browser opens the published menu and preserves an existing draft', () => {
-  const fresh = open(null).window;
-  const existing = open().window;
-  try {
-    assert.equal(state(fresh).menu.length, 15);
-    assert.equal(state(fresh).stock.length, 14);
-    assert.equal(state(fresh).extras.length, 9);
-    assert.equal(fresh.document.querySelector('[aria-current="page"]').dataset.tab, 'menu');
-    assert.equal(fresh.readyToShare(), true);
-    assert.equal(fresh.localStorage.getItem('smoothies.captura.v1'), null);
-    assert.equal(state(existing).menu.length, 0);
-  } finally {
-    fresh.close();
-    existing.close();
+test('the published menu opens with missing or empty browser storage', () => {
+  const emptySavedCopy = { ...emptyDraft, activeTab: 'review', drafts: { menu: { fields: { name: '' } } } };
+  for (const saved of [null, emptySavedCopy]) {
+    const { window } = open(saved);
+    try {
+      assert.equal(state(window).menu.length, 15);
+      assert.equal(state(window).stock.length, 14);
+      assert.equal(state(window).extras.length, 9);
+      assert.equal(window.document.querySelector('[aria-current="page"]').dataset.tab, 'menu');
+      assert.equal(window.readyToShare(), true);
+      assert.equal(window.localStorage.getItem('smoothies.captura.v1'), saved && JSON.stringify(saved));
+      submit(window, 'menu', { name: 'Producto de prueba', size: 'Único', price: '85' });
+      assert.equal(JSON.parse(window.localStorage.getItem('smoothies.captura.v1')).menu.length, 16);
+    } finally { window.close(); }
   }
+});
+
+test('a browser draft with unfinished fields still opens', () => {
+  const { window } = open({ ...emptyDraft, activeTab: 'menu', drafts: { menu: { fields: { name: 'En edición' } } } });
+  try {
+    assert.equal(state(window).menu.length, 0);
+    assert.equal(window.document.getElementById('menu-form').elements.namedItem('name').value, 'En edición');
+  } finally { window.close(); }
 });

@@ -483,9 +483,15 @@ try{
  lastSaved=localStorage.getItem(key);
  if(lastSaved){
   const saved=parseCopy(lastSaved);
-  restored=saved.drafts;
-  activeTab=saved.activeTab;
-  state=saved.state;
+  const hasRecords=tabs.some(k=>saved.state[k].length);
+  const hasPalette=Object.values(saved.state.palette).some(value=>value.trim());
+  const hasPendingFields=Object.values(saved.drafts).some(draft=>
+   draft.id||draft.productIds.length||Object.values(draft.fields).some(value=>value.trim()));
+  if(hasRecords||hasPalette||hasPendingFields){
+   restored=saved.drafts;
+   activeTab=saved.activeTab;
+   state=saved.state;
+  }
  }
 }catch{
  storageAvailable=false;
